@@ -1695,15 +1695,14 @@ public class Boss {
     private record AiMessageDecision(boolean skipCurrentJob, String message) {}
 
     private AiMessageDecision generateAiMessage(String keyword, String jobName, String jd) {
-        AiEntity aiConfig = aiService.getAiConfig();
-        String introduce = (aiConfig != null && aiConfig.getIntroduce() != null) ? aiConfig.getIntroduce() : "";
-        String prompt = (aiConfig != null) ? aiConfig.getPrompt() : null;
-
-        String requestMessage = (prompt != null)
-                ? String.format(prompt, introduce, keyword, jobName, jd, config.getSayHi())
-                : buildDefaultPrompt(introduce, keyword, jobName, jd);
-
         try {
+            AiEntity aiConfig = aiService.getAiConfig();
+            String introduce = (aiConfig != null && aiConfig.getIntroduce() != null) ? aiConfig.getIntroduce() : "";
+            String prompt = (aiConfig != null) ? aiConfig.getPrompt() : null;
+            String requestMessage = (prompt != null)
+                    ? AiPromptRenderer.render(prompt, introduce, keyword, jobName, jd, config.getSayHi())
+                    : buildDefaultPrompt(introduce, keyword, jobName, jd);
+
             String result = aiService.sendRequest(requestMessage);
             if (result == null) {
                 return new AiMessageDecision(false, config.getSayHi());
@@ -1711,7 +1710,9 @@ public class Boss {
             if (isAiRejectResponse(result)) {
                 return new AiMessageDecision(true, null);
             }
-            return new AiMessageDecision(false, result);
+            // Some configured prompts return a boolean decision before the greeting.
+            String greeting = result.trim().replaceFirst("(?i)^true(?:[，,：:。.!！\\s]+|$)", "").trim();
+            return new AiMessageDecision(false, greeting.isEmpty() ? config.getSayHi() : greeting);
         } catch (Exception e) {
             log.warn("AI请求失败，使用原有打招呼语: {}", e.getMessage());
             return new AiMessageDecision(false, config.getSayHi());

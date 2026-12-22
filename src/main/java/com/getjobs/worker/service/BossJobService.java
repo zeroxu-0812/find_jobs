@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -29,6 +31,13 @@ public class BossJobService implements JobPlatformService {
     private final ConfigService configService;
     private final ObjectProvider<Boss> bossProvider;
 
+    private String message = "尚未开始投递任务";
+    private String messageType = "info";
+    private long lastProgressAt;
+    private Integer current;
+    private Integer total;
+    private volatile String phase = "idle";
+
     // 任务运行状态
     private volatile boolean isRunning = false;
     // 停止标志
@@ -37,17 +46,41 @@ public class BossJobService implements JobPlatformService {
     private volatile long runningSince = 0L;
 
     @Override
-    public void executeDelivery(Consumer<JobProgressMessage> progressCallback) {
-        if (isRunning) {
-            progressCallback.accept(JobProgressMessage.warning(PLATFORM, "任务已在运行中"));
-            return;
+    public void executeDelivery(Consumer<JobProgressMessage> callback) {
+        synchronized (this) {
+            if (isRunning) {
+                callback.accept(JobProgressMessage.warning(PLATFORM, "任务已在运行中"));
+                return;
+            }
+            isRunning = true;
+            shouldStop = false;
+            runningSince = System.currentTimeMillis();
+            phase = "running";
+            current = null;
+            total = null;
         }
-
+        List<String> failures = new ArrayList<>();
+        Consumer<JobProgressMessage> progressCallback = update -> {
+            synchronized (this) {
+                message = update.getMessage();
+                messageType = update.getType();
+                lastProgressAt = update.getTimestamp();
+                if ("error".equals(update.getType())) phase = "failed";
+                if (update.getCurrent() != null) current = update.getCurrent();
+                if (update.getTotal() != null) total = update.getTotal();
+            }
+            callback.accept(update);
+        };
         try {
             // 浏览器可能已经被关掉（手动关窗口 / Chrome 崩溃），这时各字段仍非空，
             // 但每个操作都会抛 TargetClosedError。先确保浏览器可用，必要时重新拉起。
             progressCallback.accept(JobProgressMessage.info(PLATFORM, "检查浏览器状态..."));
             playwrightManager.ensureReady();
+            if (shouldStop) {
+                phase = "cancelled";
+                progressCallback.accept(JobProgressMessage.warning(PLATFORM, "投递任务已取消，尚未开始投递"));
+                return;
+            }
 
             // 获取Boss页面实例
             Page page = playwrightManager.getBossPage();
@@ -62,11 +95,6 @@ public class BossJobService implements JobPlatformService {
                 return;
             }
 
-            // 通过校验后再标记运行
-            isRunning = true;
-            shouldStop = false;
-            runningSince = System.currentTimeMillis();
-
             // 暂停后台登录监控，避免与投递流程并发访问同一Page
             playwrightManager.pauseBossMonitoring();
 
@@ -78,6 +106,9 @@ public class BossJobService implements JobPlatformService {
 
             // 创建Boss实例并执行投递
             Boss.ProgressCallback bossCallback = (message, current, total) -> {
+                if (message != null && message.startsWith("关键词[") && message.contains("失败")) {
+                    failures.add(message);
+                }
                 if (current != null && total != null) {
                     progressCallback.accept(JobProgressMessage.progress(PLATFORM, message, current, total));
                 } else {
@@ -97,57 +128,47 @@ public class BossJobService implements JobPlatformService {
             // Playwright 连接，导航被打断报 net::ERR_ABORTED，整个任务直接挂掉。
             int deliveredCount = playwrightManager.callOnPlaywright(boss::execute);
 
-            progressCallback.accept(JobProgressMessage.success(PLATFORM,
-                String.format("投递任务完成，共发起%d个聊天", deliveredCount)));
+            if (shouldStop) {
+                phase = "cancelled";
+                progressCallback.accept(JobProgressMessage.warning(PLATFORM,
+                        "投递任务已取消，共发起" + deliveredCount + "个聊天"
+                                + (failures.isEmpty() ? "" : "；" + String.join("；", failures))));
+            } else if (!failures.isEmpty()) {
+                phase = "failed";
+                progressCallback.accept(JobProgressMessage.error(PLATFORM,
+                        "投递任务存在失败，共发起" + deliveredCount + "个聊天；" + String.join("；", failures)));
+            } else {
+                phase = "completed";
+                progressCallback.accept(JobProgressMessage.success(PLATFORM,
+                    String.format("投递任务完成，共发起%d个聊天", deliveredCount)));
+            }
         } catch (Exception e) {
             log.error("Boss投递任务执行失败", e);
             progressCallback.accept(JobProgressMessage.error(PLATFORM, "投递失败: " + e.getMessage()));
         } finally {
-            isRunning = false;
-            shouldStop = false;
-            runningSince = 0L;
             // 恢复后台登录监控
             try {
                 playwrightManager.resumeBossMonitoring();
             } catch (Exception ignored) {}
+            synchronized (this) {
+                isRunning = false;
+                shouldStop = false;
+                runningSince = 0L;
+            }
         }
     }
 
     @Override
-    public void stopDelivery() {
+    public synchronized void stopDelivery() {
         if (!isRunning) {
             return;
         }
         log.info("收到停止Boss投递任务的请求");
         shouldStop = true;
-
-        // shouldStop 只在投递流程的检查点生效；如果任务卡在某个 Playwright 调用里，
-        // 它永远看不到这个标志，isRunning 就会一直是 true，把"开始投递"永久堵死。
-        // 这里给它一段时间自行退出，超时就强制把状态复位，至少让界面能重新发起任务。
-        new Thread(() -> {
-            long deadline = System.currentTimeMillis() + FORCE_RESET_GRACE_MS;
-            while (isRunning && System.currentTimeMillis() < deadline) {
-                try {
-                    Thread.sleep(500);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-            }
-            if (isRunning) {
-                log.warn("Boss投递任务在 {} 秒内未响应停止指令，强制复位运行状态（后台可能仍有残留操作）",
-                        FORCE_RESET_GRACE_MS / 1000);
-                isRunning = false;
-                runningSince = 0L;
-                try {
-                    playwrightManager.resumeBossMonitoring();
-                } catch (Exception ignored) {}
-            }
-        }, "boss-stop-watchdog").start();
+        phase = "stopping";
+        message = "已请求停止，等待当前浏览器或AI操作返回后取消任务";
+        messageType = "warning";
     }
-
-    /** 停止指令发出后，等待任务自行退出的宽限时间 */
-    private static final long FORCE_RESET_GRACE_MS = 15_000L;
 
     /** 任务已经跑了多久（毫秒）；没在跑返回 0 */
     public long runningForMillis() {
@@ -156,8 +177,23 @@ public class BossJobService implements JobPlatformService {
     }
 
     @Override
-    public Map<String, Object> getStatus() {
+    public synchronized Map<String, Object> getStatus() {
         Map<String, Object> status = new HashMap<>();
+        long idleSeconds = isRunning && lastProgressAt > 0
+                ? Math.max(0L, System.currentTimeMillis() - lastProgressAt) / 1000 : 0L;
+        String displayMessage = message;
+        if (isRunning && idleSeconds >= 30) {
+            displayMessage += "（已有" + idleSeconds + "秒无新进度，"
+                    + (shouldStop ? "等待当前操作返回后取消" : "正在等待浏览器或AI操作返回") + "）";
+        }
+        status.put("message", displayMessage);
+        status.put("runningSeconds", runningForMillis() / 1000);
+        status.put("idleSeconds", idleSeconds);
+        status.put("phase", phase);
+        status.put("messageType", messageType);
+        status.put("lastProgressAt", lastProgressAt);
+        status.put("current", current);
+        status.put("total", total);
         status.put("platform", PLATFORM);
         status.put("isRunning", isRunning);
         status.put("isLoggedIn", playwrightManager.isLoggedIn(PLATFORM));

@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Select } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import PageHeader from '@/app/components/PageHeader'
+import { describeTaskStatus, type TaskStatus } from '@/lib/task-status'
 import AnalysisContent from '@/app/boss/analysis/AnalysisContent'
 import { API_BASE } from '@/lib/api'
 
@@ -115,6 +116,37 @@ export default function BossPage() {
   const [loading, setLoading] = useState(true)
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [isDelivering, setIsDelivering] = useState(false)
+  const [taskStatus, setTaskStatus] = useState<TaskStatus>({ isRunning: false, phase: 'idle' })
+  const [taskConnectionError, setTaskConnectionError] = useState('')
+  const taskView = describeTaskStatus(taskStatus)
+
+  const refreshTaskStatus = useCallback(async (signal?: AbortSignal) => {
+    const response = await fetch(`${API_BASE}/api/boss/status`, {
+      cache: 'no-store', signal: signal || AbortSignal.timeout(8000),
+    })
+    if (!response.ok) throw new Error(`任务状态读取失败（HTTP ${response.status}）`)
+    const status: TaskStatus = await response.json()
+    setTaskStatus(status)
+    setIsDelivering(status.isRunning)
+    if (typeof status.isLoggedIn === 'boolean') setIsLoggedIn(status.isLoggedIn)
+    setTaskConnectionError('')
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      try {
+        await refreshTaskStatus(AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]))
+      } catch {
+        if (!controller.signal.aborted) setTaskConnectionError('无法读取任务状态，不能确认后台是否仍在运行。请检查本地服务连接。')
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(refresh, 2000)
+      }
+    }
+    void refresh()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [refreshTaskStatus])
   const [checkingLogin, setCheckingLogin] = useState(true)
   const [showLogoutDialog, setShowLogoutDialog] = useState(false)
   const [showSaveDialog, setShowSaveDialog] = useState(false)
@@ -591,7 +623,8 @@ export default function BossPage() {
       const data = await response.json()
 
       if (data.success) {
-        // 启动成功：不弹框，进度通过 SSE 推送
+        setTaskStatus({ isRunning: true, phase: 'running', message: '任务已提交，等待后台开始处理' })
+        await refreshTaskStatus()
       } else {
         // 启动失败必须让用户看见。
         // 之前这里只写 console.warn，后端返回"请先登录"或"任务已在运行中"时，
@@ -621,17 +654,14 @@ export default function BossPage() {
       const data = await response.json()
 
       if (data.success) {
-        // 停止成功：不弹框
-        setIsDelivering(false)
+        setTaskStatus(previous => ({ ...previous, phase: 'stopping', message: '停止请求已发送，等待当前操作结束' }))
       } else {
-        // 停止失败：也要将状态设置为未投递（因为可能任务已经结束）
-        console.warn('停止失败：', data.message)
-        setIsDelivering(false)
+        setTaskConnectionError(data.message || '停止请求未确认，请检查任务状态')
       }
+      await refreshTaskStatus()
     } catch (error) {
       console.error('Failed to stop delivery:', error)
-      // 停止失败：也要将状态设置为未投递
-      setIsDelivering(false)
+      setTaskConnectionError('停止请求未确认，后台可能仍在运行。请等待状态恢复后重试。')
     }
   }
 
@@ -697,6 +727,19 @@ export default function BossPage() {
           </div>
         }
       />
+
+      <section aria-label="投递任务状态" className="rounded-xl border bg-card p-5 text-card-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-semibold">{taskView.title}</h2>
+          <span className="text-xs text-muted-foreground">
+            {taskStatus.lastProgressAt ? `最后更新 ${new Date(taskStatus.lastProgressAt).toLocaleTimeString('zh-CN')}` : '每 2 秒同步后台状态'}
+          </span>
+        </div>
+        <p role="status" aria-live="polite" className="mt-3 text-sm whitespace-pre-wrap break-words">{taskView.message}</p>
+        {taskStatus.current != null && taskStatus.total != null && <p className="mt-2 text-xs text-muted-foreground">当前进度 {taskStatus.current} / {taskStatus.total}</p>}
+        {taskView.notice && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">{taskView.notice}</p>}
+        {taskConnectionError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{taskConnectionError}</p>}
+      </section>
 
       <Tabs defaultValue="config" className="w-full">
         <TabsList className="grid w-full grid-cols-2">
