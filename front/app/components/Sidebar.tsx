@@ -3,13 +3,14 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { BiBriefcase, BiBrain, BiCog, BiBarChart, BiMoon, BiSun } from 'react-icons/bi'
+import { BiBriefcase, BiBrain, BiCog, BiBarChart, BiMoon, BiSun, BiGlobe } from 'react-icons/bi'
 import { useTheme } from 'next-themes'
 import { API_BASE } from '@/lib/api'
 
 const navigation = [
   { href: '/boss', label: '投递工作台', caption: '筛选条件与任务控制', icon: BiBriefcase },
   { href: '/boss/analysis', label: '投递记录', caption: '查看岗位与处理结果', icon: BiBarChart },
+  { href: '/foreign', label: '外资企业岗位', caption: 'ATS 渠道同步与投递', icon: BiGlobe },
   { href: '/ai-config', label: '个人资料与 AI', caption: '技能介绍与匹配规则', icon: BiBrain },
   { href: '/env-config', label: '连接设置', caption: '模型接口与通知服务', icon: BiCog },
 ]

@@ -34,6 +34,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Playwright管理器
@@ -73,6 +74,9 @@ public class PlaywrightManager {
 
     // 智联招聘页面（预留）
     private Page zhilianPage;
+
+    // 外资企业岗位申请页（Greenhouse/Lever/Ashby，投递预填后停在这里等用户确认）
+    private Page foreignPage;
 
     // 登录状态追踪（平台 -> 是否已登录）
     private final Map<String, Boolean> loginStatus = new ConcurrentHashMap<>();
@@ -429,6 +433,7 @@ public class PlaywrightManager {
         liepinPage = null;
         job51Page = null;
         zhilianPage = null;
+        foreignPage = null;
         browserClosed = false;
         loginStatus.clear();
     }
@@ -1914,9 +1919,31 @@ public class PlaywrightManager {
         liepinPage = null;
         job51Page = null;
         zhilianPage = null;
+        foreignPage = null;
         browserClosed = false;
         loginStatus.clear();
         init();
+    }
+
+    /**
+     * 打开外资岗位申请页并在 Playwright 专用线程上执行预填动作。
+     * 页面会保持打开：auto_submit 关闭时用户要在这个标签页里检查并手动提交，
+     * 所以这里绝不能在动作结束后关页。浏览器不可用时 ensureReady 抛清晰错误，
+     * 调用方据此提示用户改走手动投递（apply_url + cover letter）。
+     */
+    public <T> T withForeignPage(String url, Function<Page, T> action) {
+        ensureReady();
+        return callOnPlaywright(() -> {
+            if (foreignPage == null || foreignPage.isClosed()) {
+                foreignPage = context.newPage();
+                foreignPage.setDefaultTimeout(DEFAULT_TIMEOUT);
+            }
+            foreignPage.navigate(url, new Page.NavigateOptions()
+                    .setWaitUntil(WaitUntilState.DOMCONTENTLOADED)
+                    .setTimeout(45_000));
+            foreignPage.bringToFront();
+            return action.apply(foreignPage);
+        });
     }
 
     /**

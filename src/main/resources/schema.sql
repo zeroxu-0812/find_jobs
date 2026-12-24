@@ -222,3 +222,68 @@ CREATE TABLE IF NOT EXISTS zhilian_option (
     created_at DATETIME,
     updated_at DATETIME
 );
+
+-- 外资企业岗位（公开 ATS Job Board API 渠道，见 docs/foreign-jobs.md）
+CREATE TABLE IF NOT EXISTS foreign_board (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider VARCHAR(30) NOT NULL,
+    board_token VARCHAR(200) NOT NULL,
+    company_name VARCHAR(200) NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_sync_at DATETIME,
+    last_error TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (provider, board_token)
+);
+
+CREATE TABLE IF NOT EXISTS foreign_job (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider VARCHAR(30) NOT NULL,
+    external_id VARCHAR(200) NOT NULL,
+    board_token VARCHAR(200),
+    company VARCHAR(200),
+    title VARCHAR(500),
+    location VARCHAR(500),
+    department VARCHAR(300),
+    job_url TEXT,
+    apply_url TEXT,
+    description TEXT,
+    posted_at VARCHAR(64),
+    match_score INTEGER,
+    match_reason TEXT,
+    cover_letter TEXT,
+    status VARCHAR(30) NOT NULL DEFAULT 'NEW',
+    apply_error TEXT,
+    applied_at DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (provider, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS foreign_profile (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name VARCHAR(200),
+    email VARCHAR(200),
+    phone VARCHAR(100),
+    linkedin VARCHAR(500),
+    github VARCHAR(500),
+    resume_path VARCHAR(1000),
+    location VARCHAR(200),
+    work_authorization VARCHAR(500),
+    notice_period VARCHAR(200),
+    salary_expectation VARCHAR(200),
+    summary TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS foreign_config (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    include_keywords TEXT,
+    exclude_keywords TEXT,
+    locations TEXT,
+    auto_submit INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);

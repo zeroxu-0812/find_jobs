@@ -1,0 +1,11 @@
+{"jobs":[
+ {"id":"9044dc63-bc57-4432-a775-7305e39469b7","title":"Strategic Account Executive",
+  "department":"Miro","team":"Core Sales","location":"Tokyo","isListed":true,"isRemote":false,
+  "secondaryLocations":[{"location":"Singapore"}],
+  "publishedAt":"2026-07-13T01:01:00.585+00:00",
+  "jobUrl":"https://jobs.ashbyhq.com/miro/9044dc63-bc57-4432-a775-7305e39469b7",
+  "applyUrl":"https://jobs.ashbyhq.com/miro/9044dc63-bc57-4432-a775-7305e39469b7/application",
+  "descriptionHtml":"<h2>About</h2><p>Sell &amp; grow</p>","descriptionPlain":"About\nSell and grow"},
+ {"id":"hidden-1","title":"Unlisted Role","location":"Remote","isListed":false,
+  "jobUrl":"https://jobs.ashbyhq.com/miro/hidden-1","applyUrl":"","descriptionPlain":"x"}
+]}

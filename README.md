@@ -74,6 +74,15 @@
 > 一经发现群主会对您的家人及朋友进行亲切 (**没有素质**)的问候
 > 并将您请出群聊，请珍惜交流的机会，谢谢！
 
+## 🌍 外资企业岗位投递
+
+除国内平台外，还可以投外资企业：从 Greenhouse / Lever / Ashby 的公开招聘接口
+同步岗位（无需登录，预置 Stripe、GitLab、Cloudflare、Airbnb、Palantir、Ro、
+OpenAI、Notion、Supabase 等公司），按中国/香港/APAC/Remote 地点和关键词过滤，
+AI 打分、生成英文 cover letter，打开申请页自动预填、人工确认提交
+（自动提交默认关闭）。入口在管理页面左侧「外资企业岗位」，
+原理、如何新增公司、全流程说明见 [docs/foreign-jobs.md](docs/foreign-jobs.md)。
+
 ## 🚀 如何使用？
 
 ### 1️⃣ 使用git拉取代码
