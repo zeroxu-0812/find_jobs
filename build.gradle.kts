@@ -109,16 +109,31 @@ val installPatchrightDriver = tasks.register("installPatchrightDriver") {
         driverDir.deleteRecursively()
         driverDir.mkdirs()
 
+        val npmName = if (System.getProperty("os.name").lowercase().contains("windows")) "npm.cmd" else "npm"
+        val npm = findOnPath(npmName) ?: findOnPath("npm")
+        if (npm == null) {
+            // 没装 Node 时不让整个构建失败：jar 里没有内置 driver，运行时会退回官方
+            // driver-bundle 并给出明确提示。装好 Node.js 后重新构建即可带上。
+            logger.warn("PATH 里没找到 npm，跳过 patchright driver 下载；" +
+                    "打出的 jar 将不含内置 driver（运行时退回官方 driver-bundle）。" +
+                    "装好 Node.js 后重新执行 gradlew bootJar 即可。")
+            return@doLast
+        }
+
         logger.lifecycle("正在下载 patchright-core@$patchrightVersion ...")
-        val npm = if (System.getProperty("os.name").lowercase().contains("windows")) "npm.cmd" else "npm"
-        providers.exec {
-            commandLine(npm, "install", "patchright-core@$patchrightVersion",
+        val installResult = providers.exec {
+            commandLine(npm.absolutePath, "install", "patchright-core@$patchrightVersion",
                     "--prefix", driverDir.absolutePath, "--no-audit", "--no-fund", "--loglevel=error")
-        }.result.get().assertNormalExitValue()
+            isIgnoreExitValue = true
+        }.result.get()
 
         val installed = File(driverDir, "node_modules/patchright-core")
-        if (!File(installed, "cli.js").isFile) {
-            throw GradleException("patchright-core 安装后没找到 cli.js: $installed")
+        if (installResult.exitValue != 0 || !File(installed, "cli.js").isFile) {
+            logger.warn("patchright-core 下载失败（exit=${installResult.exitValue}），" +
+                    "跳过内置 driver；运行时将退回官方 driver-bundle。" +
+                    "检查网络后重新执行 gradlew installPatchrightDriver。")
+            driverDir.deleteRecursively()
+            return@doLast
         }
         // Driver 期望的是 <driverDir>/package/cli.js，把包整个搬过去
         copy {
@@ -236,6 +251,18 @@ tasks.named<ProcessResources>("processResources") {
     // 旧版要求用户把个人简历放进 src/main/resources；即使被 Git 忽略，它仍会被打进 JAR。
     // 新版改为运行时上传，因此明确排除旧文件，避免个人简历随安装包泄露。
     exclude("resume", "resume.*")
+}
+
+// bootJar 把 patchright driver 一起打进 jar（BOOT-INF/classes/patchright-driver），
+// 运行时由 PatchrightDriverLocator 解压到 ~/.cache/getjobs 再使用，
+// 这样直接 java -jar 也能跑 patchright，不再退回官方 driver-bundle。
+// 只带 package/ 和 .version，node_modules 是安装中间产物，不重复打包。
+tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
+    dependsOn(installPatchrightDriver)
+    from(patchrightDriverDir) {
+        include("package/**", ".version")
+        into("BOOT-INF/classes/patchright-driver")
+    }
 }
 
 // 正确地配置 BootRun（注意类型是 BootRun）

@@ -7,6 +7,7 @@ import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.ClassPathResource;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -109,7 +110,8 @@ public class StaticServerConfiguration {
         log.info("  dist路径: {} (绝对路径: {})", DIST_PATH, distPath.toAbsolutePath());
         log.info("  static路径: {} (绝对路径: {})", STATIC_PATH, staticPath.toAbsolutePath());
 
-        boolean hasDist = hasContent(distPath);
+        boolean hasDist = hasContent(distPath)
+                || new ClassPathResource("dist/index.html").exists();
         boolean hasStatic = hasContent(staticPath);
 
         log.info("  dist存在: {}", hasDist);

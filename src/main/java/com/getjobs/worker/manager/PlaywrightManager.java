@@ -3,6 +3,7 @@ package com.getjobs.worker.manager;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.getjobs.application.config.BrowserProperties;
 import com.getjobs.application.entity.CookieEntity;
 import com.getjobs.application.service.CookieService;
 import com.microsoft.playwright.*;
@@ -12,7 +13,6 @@ import com.microsoft.playwright.options.LoadState;
 import jakarta.annotation.PreDestroy;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -55,6 +55,9 @@ public class PlaywrightManager {
     // 不检测的话：字段还都非空，isInitialized() 依旧返回 true，
     // 但任何页面操作都会抛 TargetClosedError，投递任务随即卡死、按钮再点毫无反应。
     private volatile boolean browserClosed = false;
+
+    // 最近一次初始化失败的原因（成功后清空），供状态接口展示、给用户可操作的提示
+    private volatile String lastInitError;
 
     // 浏览器上下文（所有平台共享，在同一个窗口中打开多个标签页）
     private BrowserContext context;
@@ -109,8 +112,10 @@ public class PlaywrightManager {
     // Boss 登录态 Cookie：出现任意一个即视为已登录
     private static final Set<String> BOSS_LOGIN_COOKIES = Set.of("bst", "wt2", "zp_at", "geek_zp_token");
 
-    // 持久化上下文的用户数据目录，登录态直接落在这里
-    private static final Path USER_DATA_DIR = Paths.get(System.getProperty("user.dir"), "browser-data");
+    // 持久化上下文的用户数据目录，登录态直接落在这里（browser.user-data-dir 可改）
+    private final Path userDataDir;
+
+    private final BrowserProperties browserProperties;
 
     // 平台URL常量
     private static final String BOSS_URL = "https://www.zhipin.com";
@@ -132,8 +137,16 @@ public class PlaywrightManager {
     private volatile int last51CookieLogCount = -1;
     private volatile String last51CookieRemark = "";
 
-    @Autowired
-    private CookieService cookieService;
+    private final CookieService cookieService;
+
+    public PlaywrightManager(CookieService cookieService, BrowserProperties browserProperties) {
+        this.cookieService = cookieService;
+        this.browserProperties = browserProperties;
+        Path configured = Paths.get(browserProperties.getUserDataDir());
+        this.userDataDir = configured.isAbsolute()
+                ? configured
+                : Paths.get(System.getProperty("user.dir")).resolve(configured);
+    }
 
     // ------------------------------------------------------------------
     // Playwright 单线程调度
@@ -232,7 +245,7 @@ public class PlaywrightManager {
      * 除了命令行标志，这里再把 Preferences 里的退出状态直接改掉。
      */
     private void sanitizeProfileExitState() {
-        Path preferences = USER_DATA_DIR.resolve("Default").resolve("Preferences");
+        Path preferences = userDataDir.resolve("Default").resolve("Preferences");
         if (!Files.isRegularFile(preferences)) {
             return;
         }
@@ -301,13 +314,11 @@ public class PlaywrightManager {
 
             // 用持久化上下文启动：Patchright 官方明确要求用 launchPersistentContext，
             // 而不是 launch() + newContext()。登录态直接落盘到 USER_DATA_DIR。
-            context = playwright.chromium().launchPersistentContext(USER_DATA_DIR,
-                    new BrowserType.LaunchPersistentContextOptions()
-                            .setChannel("chrome")   // 用本机真实 Chrome，而不是 Chromium
-                            .setHeadless(false)     // 无头必被检测
+            var launchOptions = new BrowserType.LaunchPersistentContextOptions()
+                            .setHeadless(browserProperties.isHeadless()) // 默认有头：无头必被检测
                             .setSlowMo(50)          // 放慢操作速度，便于调试
                             .setViewportSize(null)  // 不锁视口，用窗口实际大小
-                            .setChromiumSandbox(true) // 不加 --no-sandbox：它本身就是自动化特征
+                            .setChromiumSandbox(browserProperties.isSandbox()) // 默认不加 --no-sandbox：它本身就是自动化特征
                             .setArgs(List.of(
                                     "--start-maximized",
                                     // Patchright 会加 --disable-blink-features=AutomationControlled，
@@ -328,7 +339,17 @@ public class PlaywrightManager {
                                     // （navigate/isVisible/waitForLoadState 的 timeout 全部失效，
                                     // 会把线程无限期挂死）；用官方 driver 就得自己加。
                                     "--disable-blink-features=AutomationControlled"
-                            )));
+                            ));
+            // 浏览器选择：executable-path 优先，其次 channel（默认本机真实 Chrome）；
+            // channel 设为空字符串则用 Playwright 自带 Chromium。
+            String executablePath = browserProperties.getExecutablePath();
+            String channel = browserProperties.getChannel();
+            if (executablePath != null && !executablePath.isBlank()) {
+                launchOptions.setExecutablePath(Paths.get(executablePath.strip()));
+            } else if (channel != null && !channel.isBlank()) {
+                launchOptions.setChannel(channel.strip());
+            }
+            context = playwright.chromium().launchPersistentContext(userDataDir, launchOptions);
             // 刻意不设置 UserAgent：伪造 UA 只改字符串，改不了 navigator.platform 和
             // navigator.userAgentData，反而制造出"UA 说 Mac、platform 说 Win32"这种致命矛盾。
             browserClosed = false;
@@ -338,7 +359,7 @@ public class PlaywrightManager {
                 browserClosed = true;
                 log.warn("检测到浏览器已关闭，下次操作会自动重新初始化");
             });
-            log.info("✓ Chrome已启动（持久化上下文: {}）", USER_DATA_DIR);
+            log.info("✓ Chrome已启动（持久化上下文: {}）", userDataDir);
             log.info("✓ BrowserContext已创建（Boss直聘）");
 
             // 当前仅创建 Boss 页面，避免无用平台在启动时打开招聘网站
@@ -370,12 +391,60 @@ public class PlaywrightManager {
             log.info("开始初始化 Boss 直聘...");
             setupBossPlatform();
 
+            lastInitError = null;
             log.info("✓ Boss 直聘浏览器初始化完成");
             log.info("========================================");
         } catch (Exception e) {
-            log.error("✗ 浏览器自动化引擎初始化失败", e);
-            throw new RuntimeException("Playwright初始化失败", e);
+            // 初始化失败不能拖垮整个应用：清掉半成品状态，把原因记下来，
+            // 管理 UI/API 照常可用；真正启动自动化时 ensureReady() 会再抛这个清晰错误。
+            cleanupAfterFailedInit();
+            String hint = "浏览器初始化失败（管理页面和接口不受影响，自动化任务暂不可用）: "
+                    + rootMessage(e)
+                    + "。请确认本机已安装 Chrome 且有图形界面；"
+                    + "或通过 BROWSER_EXECUTABLE_PATH / BROWSER_CHANNEL 指定浏览器，"
+                    + "无显示器环境可设 BROWSER_HEADLESS=true，root 环境可设 BROWSER_SANDBOX=false。";
+            lastInitError = hint;
+            log.error("✗ {}", hint, e);
+            throw new RuntimeException(hint, e);
         }
+    }
+
+    /** 初始化中途失败时清掉半成品，避免 isInitialized() 误判、后续重试被短路。 */
+    private void cleanupAfterFailedInit() {
+        try {
+            if (context != null) {
+                context.close();
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (playwright != null) {
+                playwright.close();
+            }
+        } catch (Exception ignored) {
+        }
+        playwright = null;
+        context = null;
+        bossPage = null;
+        liepinPage = null;
+        job51Page = null;
+        zhilianPage = null;
+        browserClosed = false;
+        loginStatus.clear();
+    }
+
+    private static String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        String message = current.getMessage();
+        if (message == null || message.isBlank()) {
+            return current.getClass().getSimpleName();
+        }
+        // Playwright 的异常是多行大段文本，压成一行并截断，状态接口里才可读
+        String oneLine = message.replaceAll("\\s+", " ").strip();
+        return oneLine.length() > 300 ? oneLine.substring(0, 300) + "..." : oneLine;
     }
 
     /**
@@ -387,12 +456,18 @@ public class PlaywrightManager {
      */
     private Playwright createPlaywright() {
         if (System.getProperty("playwright.cli.dir") == null) {
-            Path driverDir = locatePatchrightDriver();
+            Path driverDir = PatchrightDriverLocator.locateLocalDriver(
+                    Paths.get(System.getProperty("user.dir")));
+            if (driverDir == null) {
+                // java -jar 时 driver 打在 jar 里，解压到 ~/.cache/getjobs 再用
+                driverDir = PatchrightDriverLocator.extractBundledDriver();
+            }
             if (driverDir != null) {
                 System.setProperty("playwright.cli.dir", driverDir.toString());
             } else {
                 log.warn("未找到 patchright driver，将退回官方 driver-bundle（反检测能力大幅下降）。"
-                        + "请先执行: gradlew installPatchrightDriver");
+                        + "源码运行请先执行: gradlew installPatchrightDriver；"
+                        + "jar 运行请确认使用的是 bootJar 打出的包，且本机已安装 Node.js");
             }
         }
 
@@ -411,25 +486,6 @@ public class PlaywrightManager {
         return env.isEmpty()
                 ? Playwright.create()
                 : Playwright.create(new Playwright.CreateOptions().setEnv(env));
-    }
-
-    /**
-     * 找 patchright driver 目录，判定标准是里面有 package/cli.js。
-     */
-    private Path locatePatchrightDriver() {
-        Path projectDir = Paths.get(System.getProperty("user.dir"));
-        List<Path> candidates = List.of(
-                projectDir.resolve("build").resolve("patchright-driver"),
-                projectDir.resolve("patchright-driver"),
-                // 从子目录启动时往上找一级
-                projectDir.getParent() == null ? projectDir
-                        : projectDir.getParent().resolve("build").resolve("patchright-driver"));
-        for (Path candidate : candidates) {
-            if (Files.isRegularFile(candidate.resolve("package").resolve("cli.js"))) {
-                return candidate.toAbsolutePath();
-            }
-        }
-        return null;
     }
 
     /**

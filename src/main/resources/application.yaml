@@ -12,14 +12,16 @@ spring:
     charset: UTF-8
     location: classpath:banner.txt
   datasource:
-    url: jdbc:sqlite:./db/getjobs.db
+    # 数据库不存在/缺表时启动会自动建表并写入种子数据（见 DatabaseInitializer），
+    # 不再需要手动下载模板库；可用 DB_URL 环境变量改路径。
+    url: ${DB_URL:jdbc:sqlite:./db/getjobs.db}
     driver-class-name: org.sqlite.JDBC
     hikari:
       maximum-pool-size: 5
       connection-test-query: SELECT 1
   sql:
     init:
-      mode: never  # 数据库文件已存在，不需要自动初始化
+      mode: never  # 建表由 DatabaseInitializer 执行 schema.sql，不走 Spring SQL init
   output:
     ansi:
       enabled: always
@@ -30,6 +32,16 @@ server:
   # Set SERVER_ADDRESS explicitly only if you understand the exposure.
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: 9527  # 后端 API 固定端口（别用 9679：落在 Windows Hyper-V 保留段 9628-9727 里，绑不上）
+
+# 浏览器自动化配置（也可用同名环境变量覆盖，如 BROWSER_HEADLESS=true）
+# 初始化失败不会拖垮应用：管理页面照常可用，启动自动化任务时才报错。
+browser:
+  auto-init: ${BROWSER_AUTO_INIT:true}          # 启动时自动初始化浏览器；false=首次任务时再拉起
+  channel: ${BROWSER_CHANNEL:chrome}            # 默认本机真实 Chrome；设为空则用自带 Chromium
+  executable-path: ${BROWSER_EXECUTABLE_PATH:}  # 指定浏览器可执行文件，优先于 channel
+  headless: ${BROWSER_HEADLESS:false}           # 默认有头（无头易被检测）；无显示器环境设 true
+  sandbox: ${BROWSER_SANDBOX:true}              # root 等环境起不来时可设 false
+  user-data-dir: ${BROWSER_USER_DATA_DIR:browser-data}
 
 # 日志配置
 logging:

@@ -2,6 +2,7 @@ package com.getjobs.application.config;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
@@ -34,7 +35,9 @@ public class StaticResourceConfiguration implements WebMvcConfigurer {
         Path distPath = Paths.get("src/main/resources/dist");
         Path staticPath = Paths.get("src/main/resources/static");
 
-        boolean hasDistResources = Files.exists(distPath);
+        // java -jar 在任意目录运行时文件系统里没有 dist，但 jar 的 classpath 里有
+        boolean hasDistResources = Files.exists(distPath)
+                || new ClassPathResource("dist/index.html").exists();
         boolean hasStaticResources = Files.exists(staticPath);
 
         if (hasDistResources || hasStaticResources) {

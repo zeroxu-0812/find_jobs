@@ -30,6 +30,9 @@ public class StartupRunner implements ApplicationRunner {
     @Autowired
     private PlaywrightManager playwrightManager;
 
+    @Autowired
+    private BrowserProperties browserProperties;
+
     @Override
     public void run(ApplicationArguments args) throws Exception {
         String urlToOpen = determineUrlToOpen();
@@ -39,12 +42,17 @@ public class StartupRunner implements ApplicationRunner {
             log.info("未找到可用的管理页面，跳过自动打开浏览器");
         }
 
-        // 在尝试打开管理页面之后，初始化 Playwright（满足“先打开管理页，再实例化”）
+        // 在尝试打开管理页面之后，初始化 Playwright（满足“先打开管理页，再实例化”）。
+        // 初始化失败（没装 Chrome、没有显示器等）不能拖垮整个应用：
+        // 管理 UI/API 照常可用，真正启动自动化时再报清晰错误。
+        if (!browserProperties.isAutoInit()) {
+            log.info("browser.auto-init=false，跳过启动时浏览器初始化，首次启动自动化任务时再拉起");
+            return;
+        }
         try {
             playwrightManager.init();
         } catch (Exception e) {
-            log.error("Playwright 初始化失败: {}", e.getMessage());
-            throw e;
+            log.warn("浏览器初始化失败，应用继续运行（管理页面可用，自动化暂不可用）: {}", e.getMessage());
         }
     }
 

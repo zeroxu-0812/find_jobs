@@ -19,7 +19,8 @@ import java.util.Set;
 /** Only fresh databases receive the bundled page settings; upgrades retain user data. */
 @Slf4j
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+// 必须在 DatabaseInitializer 建表之后运行
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
 @RequiredArgsConstructor
 public class DefaultPageConfigInitializer implements CommandLineRunner {
     private static final List<String> TABLES = List.of(

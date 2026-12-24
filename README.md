@@ -89,22 +89,31 @@ cd get_jobs
 
 更多环境配置详情请点击：📚 [环境配置](https://github.com/loks666/get_jobs/wiki/环境配置)
 
-### 3️⃣ 下载数据库文件（新用户必做）
+### 3️⃣ 数据库（自动初始化，无需手动下载）
 
-本项目不会自动建表， **没有数据库文件无法启动**。为避免把开发者本机的配置和登录态一起发布，仓库中不包含数据库文件，请从
-release 页面下载空数据库：
+首次启动时程序会自动创建 `db/getjobs.db`、建齐全部表，并写入必要种子数据（各平台下拉选项字典、config 配置键、四个平台与 AI 的空白默认配置），**不再需要手动下载模板库**。
 
-1. 到 [最新 release](https://github.com/loks666/get_jobs/releases/latest) 下载 `getjobs.db.template`
-2. **把它重命名为 `getjobs.db`**
-3. 放到项目根目录的 `db/` 文件夹下，最终路径为 `db/getjobs.db`
+默认配置是中性的：不预置任何人的城市、岗位方向、技能介绍或黑名单；AI 打招呼、图片简历、重复沟通、企业微信推送等会产生外部动作的开关默认全部关闭。请在管理页面填好自己的搜索条件、打招呼语和 AI 配置，并确认无误后再启动投递。
 
-这个空库已经带好了各平台表结构和下拉框的字典数据。首次启动时，如果四个平台配置、AI 内容和 Boss 黑名单均为空，程序会从 `src/main/resources/defaults/page-config.json` 自动加载项目默认配置，包括四个平台的搜索条件、打招呼设置、AI 技能介绍与提示词，以及 Boss 黑名单。
-
-默认配置是项目维护者当前页面设置的快照（包含上海、Java/Python/Golang/大模型等求职方向，以及维护者的技能介绍），新用户投递前请按自己的真实经历修改。Boss 默认开启 AI 打招呼和图片简历，需要自行配置 API 和上传自己的简历图片；项目不会附带 API 密钥、登录 Cookie、简历文件或投递记录。
-
-已有任何页面配置的数据库会保持原样；初始化只执行一次，后续启动不会覆盖用户修改或补回用户删除的黑名单。维护默认值时编辑上述 JSON 文件，变更仅影响后续全新安装。
+已有数据库升级时不会被覆盖：建表只补缺失的表/列，种子只补缺失的配置键、只在选项表为空时写入，用户已有的配置、登录态和投递记录保持原样。数据库路径可用环境变量 `DB_URL` 修改（例如 `DB_URL=jdbc:sqlite:/path/to/getjobs.db`）。
 
 > ⚠️ 老用户升级时不要覆盖自己已有的 `db/getjobs.db`，否则配置和登录态会全部丢失。
+
+### 浏览器与 Patchright driver
+
+- 直接 `java -jar` 运行 bootJar 打出的包时，Patchright driver 已内置在 jar 里，首次启动自动化会自动解压到 `~/.cache/getjobs/patchright-driver` 使用，不需要再手动执行安装任务；但 driver 是 Node 程序，本机仍需安装 **Node.js**（在 PATH 里能找到 `node`）。
+- 源码运行（`gradlew bootRun` / IDE 直接跑 main）时，driver 在 `build/patchright-driver`，由 `gradlew installPatchrightDriver` 下载装配（bootRun/bootJar 会自动执行；没装 Node/npm 时构建不失败，但 jar 不含内置 driver，运行时退回官方 driver-bundle 并在日志里提示）。
+- 浏览器起不来（没装 Chrome、没有显示器等）**不会拖垮整个应用**：管理页面和接口照常可用，真正启动自动化任务时才报错，错误原因也会显示在 `/api/playwright/status` 的 `lastInitError` 里。
+- 浏览器行为可用环境变量调整（默认值保持本地 Chrome 有头模式）：
+
+  | 环境变量 | 默认值 | 说明 |
+  |---|---|---|
+  | `BROWSER_AUTO_INIT` | `true` | 启动时自动初始化浏览器；`false` 时首次启动自动化任务再拉起 |
+  | `BROWSER_CHANNEL` | `chrome` | 浏览器 channel；设为空字符串则用 Playwright 自带 Chromium |
+  | `BROWSER_EXECUTABLE_PATH` | 空 | 指定浏览器可执行文件路径，优先于 channel |
+  | `BROWSER_HEADLESS` | `false` | 无头模式；无显示器环境设 `true`（无头更容易被平台检测） |
+  | `BROWSER_SANDBOX` | `true` | Chromium 沙箱；root 等环境起不来时可设 `false` |
+  | `BROWSER_USER_DATA_DIR` | `browser-data` | 浏览器 profile 目录（登录态） |
 
 ### 4️⃣ 网页端修改配置，并保存 (一般默认即可,需要修改自己的地区和岗位)
 

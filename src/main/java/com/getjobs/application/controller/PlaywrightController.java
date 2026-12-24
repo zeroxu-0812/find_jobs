@@ -39,6 +39,8 @@ public class PlaywrightController {
         // 改用持久化上下文后没有独立的 Browser 对象，context 即代表浏览器本身
         status.put("hasBrowser", playwrightManager.getContext() != null);
         status.put("bossLoggedIn", playwrightManager.isLoggedIn("boss"));
+        // 浏览器没起来时把原因透出来，方便用户按提示修配置，而不是对着空白页猜
+        status.put("lastInitError", playwrightManager.getLastInitError());
 
         return ResponseEntity.ok(status);
     }
