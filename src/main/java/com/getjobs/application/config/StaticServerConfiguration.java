@@ -4,6 +4,7 @@ import org.apache.catalina.connector.Connector;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -26,6 +27,9 @@ public class StaticServerConfiguration {
     private static final String DIST_PATH = "src/main/resources/dist";
     private static final String STATIC_PATH = "src/main/resources/static";
 
+    @Value("${server.address:127.0.0.1}")
+    private String bindAddress;
+
     @Bean
     public WebServerFactoryCustomizer<TomcatServletWebServerFactory> servletContainer() {
         return server -> {
@@ -46,6 +50,9 @@ public class StaticServerConfiguration {
 
                 Connector connector = new Connector(TomcatServletWebServerFactory.DEFAULT_PROTOCOL);
                 connector.setPort(FRONTEND_PORT);
+                // Same bind address as the API port (loopback by default);
+                // otherwise this connector would listen on all interfaces.
+                connector.setProperty("address", bindAddress);
                 server.addAdditionalTomcatConnectors(connector);
             } else {
                 log.warn("未检测到前端开发服务，也未找到静态资源");

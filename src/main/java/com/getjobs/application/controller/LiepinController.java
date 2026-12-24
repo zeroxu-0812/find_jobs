@@ -23,7 +23,6 @@ import java.util.concurrent.CompletableFuture;
  */
 @RestController
 @RequestMapping("/api/liepin")
-@CrossOrigin(origins = "*")
 public class LiepinController {
 
     private static final Logger log = LoggerFactory.getLogger(LiepinController.class);
@@ -233,13 +232,13 @@ public class LiepinController {
             Map<String, Object> data = new HashMap<>();
             if (cookie != null) {
                 data.put("platform", cookie.getPlatform());
-                data.put("cookie_value", cookie.getCookieValue());
+                data.put("has_cookie", cookie.getCookieValue() != null && !cookie.getCookieValue().isBlank());
                 data.put("remark", cookie.getRemark());
                 data.put("created_at", cookie.getCreatedAt());
                 data.put("updated_at", cookie.getUpdatedAt());
             } else {
                 data.put("platform", "liepin");
-                data.put("cookie_value", null);
+                data.put("has_cookie", false);
                 data.put("message", "未找到猎聘Cookie记录");
             }
             response.put("success", true);

@@ -17,10 +17,10 @@ const config = require(configPath);
 
 // 获取生产环境配置
 const port = (config.production && config.production.port) ? config.production.port : (config.port || 8080);
-const hostname = (config.production && config.production.hostname) ? config.production.hostname : '0.0.0.0';
+const hostname = (config.production && config.production.hostname) ? config.production.hostname : '127.0.0.1';
 
 // 使用 `serve` 静态托管 dist 目录
-const serveProcess = spawn('npx', ['serve', '-l', port.toString(), 'dist'], {
+const serveProcess = spawn('npx', ['serve', '-l', `tcp://${hostname}:${port}`, 'dist'], {
   stdio: 'inherit',
   shell: true,
   env: {

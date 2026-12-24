@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 配置控制器
@@ -16,11 +17,34 @@ import java.util.Map;
 @Slf4j
 @RestController
 @RequestMapping("/api/config")
-@CrossOrigin(origins = "*")
 public class ConfigController {
 
     @Autowired
     private ConfigService configService;
+
+    /** Keys whose values must never be returned by the API. */
+    static final Set<String> SECRET_KEYS = Set.of("API_KEY", "HOOK_URL");
+
+    /** Returned instead of a stored secret; sending it back means "unchanged". */
+    static final String SECRET_MASK = "********";
+
+    static boolean isSecretKey(String key) {
+        return key != null && SECRET_KEYS.contains(key.toUpperCase());
+    }
+
+    static Map<String, String> maskSecrets(Map<String, String> configs) {
+        Map<String, String> masked = new HashMap<>(configs);
+        masked.replaceAll((key, value) ->
+                isSecretKey(key) && value != null && !value.isBlank() ? SECRET_MASK : value);
+        return masked;
+    }
+
+    /** Drop masked secrets from an update so saving the form keeps the stored value. */
+    static Map<String, String> withoutMaskedSecrets(Map<String, String> configs) {
+        Map<String, String> filtered = new HashMap<>(configs);
+        filtered.entrySet().removeIf(e -> isSecretKey(e.getKey()) && SECRET_MASK.equals(e.getValue()));
+        return filtered;
+    }
 
     /**
      * 获取所有配置
@@ -34,7 +58,7 @@ public class ConfigController {
             Map<String, String> configs = configService.getAllConfigsAsMap();
 
             response.put("success", true);
-            response.put("data", configs);
+            response.put("data", maskSecrets(configs));
             response.put("message", "获取配置成功");
 
             return ResponseEntity.ok(response);
@@ -61,6 +85,10 @@ public class ConfigController {
 
             if (config != null) {
                 response.put("success", true);
+                if (isSecretKey(key) && config.getConfigValue() != null
+                        && !config.getConfigValue().isBlank()) {
+                    config.setConfigValue(SECRET_MASK);
+                }
                 response.put("data", config);
                 response.put("message", "获取配置成功");
                 return ResponseEntity.ok(response);
@@ -94,7 +122,7 @@ public class ConfigController {
                 return ResponseEntity.badRequest().body(response);
             }
 
-            int updateCount = configService.batchUpdateConfigs(configMap);
+            int updateCount = configService.batchUpdateConfigs(withoutMaskedSecrets(configMap));
 
             response.put("success", true);
             response.put("message", "配置更新成功");
@@ -126,6 +154,12 @@ public class ConfigController {
 
         try {
             String value = requestBody.get("value");
+
+            if (isSecretKey(key) && SECRET_MASK.equals(value)) {
+                response.put("success", true);
+                response.put("message", "配置未变更");
+                return ResponseEntity.ok(response);
+            }
 
             if (value == null) {
                 response.put("success", false);

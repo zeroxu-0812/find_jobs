@@ -36,7 +36,6 @@ import java.util.stream.Collectors;
 @Slf4j
 @RestController
 @RequestMapping("/api")
-@CrossOrigin(origins = "*")
 @RequiredArgsConstructor
 public class JobController {
     private static final ObjectMapper objectMapper = new ObjectMapper();
@@ -343,13 +342,13 @@ public class JobController {
             Map<String, Object> data = new HashMap<>();
             if (cookie != null) {
                 data.put("platform", cookie.getPlatform());
-                data.put("cookie_value", cookie.getCookieValue());
+                data.put("has_cookie", cookie.getCookieValue() != null && !cookie.getCookieValue().isBlank());
                 data.put("remark", cookie.getRemark());
                 data.put("created_at", cookie.getCreatedAt());
                 data.put("updated_at", cookie.getUpdatedAt());
             } else {
                 data.put("platform", "51job");
-                data.put("cookie_value", null);
+                data.put("has_cookie", false);
                 data.put("message", "未找到51job Cookie记录");
             }
             response.put("success", true);

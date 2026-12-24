@@ -24,7 +24,6 @@ import java.util.stream.Collectors;
 @Slf4j
 @RestController
 @RequestMapping("/api/zhilian")
-@CrossOrigin(origins = "*")
 public class ZhilianController {
 
     @Autowired
@@ -176,13 +175,13 @@ public class ZhilianController {
             Map<String, Object> data = new HashMap<>();
             if (cookie != null) {
                 data.put("platform", cookie.getPlatform());
-                data.put("cookie_value", cookie.getCookieValue());
+                data.put("has_cookie", cookie.getCookieValue() != null && !cookie.getCookieValue().isBlank());
                 data.put("remark", cookie.getRemark());
                 data.put("created_at", cookie.getCreatedAt());
                 data.put("updated_at", cookie.getUpdatedAt());
             } else {
                 data.put("platform", "zhilian");
-                data.put("cookie_value", null);
+                data.put("has_cookie", false);
                 data.put("message", "未找到智联招聘Cookie记录");
             }
             response.put("success", true);
